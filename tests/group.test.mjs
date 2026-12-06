@@ -1,0 +1,11 @@
+import assert from 'node:assert';
+import { planRound, mentions, stripActions, buildMessages, cleanReply } from '../js/group.js';
+const G={nieve:{id:'nieve',name:'Nieve'},rosa:{id:'rosa',name:'Rosa'}};
+assert.deepStrictEqual(planRound('Rosa qué piensas',G,()=>0.99),['rosa']);
+assert.strictEqual(planRound('Rosa qué piensas',G,()=>0.1)[0],'rosa');
+assert.deepStrictEqual(mentions('nieve y rosa',G),['nieve','rosa']);
+assert.strictEqual(planRound('hola',G,()=>0.5).length,2);
+assert.strictEqual(stripActions('*sonríe* hola (se ríe) qué onda'),'hola qué onda');
+assert.strictEqual(cleanReply('Rosa: hey',G,'Él'),'hey');
+const m=buildMessages('rosa',[{role:'user',content:'hola'},{role:'girl',id:'nieve',content:'holi'}],G,'Él','SYS');
+assert.strictEqual(m[1].content,'Él: hola\nNieve: holi'); console.log('ok');

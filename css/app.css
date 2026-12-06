@@ -1,0 +1,55 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--pink:#ff4ecd;--purple:#c026d3;--cyan:#22f0ff;--appH:100lvh;--barH:62px;--kb:0px}
+html,body{margin:0;width:100%;height:100%;background:#000;color:#eee;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
+/* Capa de personajes: alto FIJO (--appH, se fija al cargar). No se encoge con el teclado. */
+#chatBg{position:fixed;top:0;left:0;width:100%;height:var(--appH);z-index:1;pointer-events:none;background:#000;overflow:hidden}
+#chatBg img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+/* El chat llena el viewport real y deja sitio a la barra */
+#chat{position:fixed;top:0;left:0;right:0;bottom:calc(var(--barH) + var(--kb));z-index:5;display:flex;flex-direction:column;overflow:hidden}
+#chat header{position:relative;display:flex;align-items:center;gap:8px;flex:none;margin:calc(env(safe-area-inset-top) + 8px) 10px 8px;padding:8px 10px;background:rgba(8,0,16,.78);filter:drop-shadow(0 0 6px #ff4ecd) drop-shadow(0 0 14px #c026d366)}
+#chat header:before{content:"";position:absolute;inset:0;padding:1.6px;background:linear-gradient(135deg,#22f0ff,#c026d3 45%,#ff4ecd 85%);clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+#chat header>*{position:relative;z-index:1}
+.avs{display:flex;flex:none;padding-left:2px}
+.avs img{width:42px;height:42px;border-radius:50%;object-fit:cover;flex:none}
+#av1{border:2px solid #58e6ff;box-shadow:0 0 8px #58e6ff;z-index:2}
+#av2{border:2px solid var(--pink);box-shadow:0 0 8px var(--pink);margin-left:-14px;z-index:1}
+#chat header .who{flex:1;min-width:0}
+#chat header b{display:block;font-size:16px;font-weight:800;color:#fff;text-shadow:0 0 8px #ff4ecd88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chat header small{display:block;color:var(--cyan);font-size:12px;text-shadow:0 0 8px #22f0ff99;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-acts{display:flex;gap:2px;flex:none}
+.ico{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border:0;background:transparent;color:var(--pink);filter:drop-shadow(0 0 6px #ff4ecd);cursor:pointer}
+#btnAuto{color:#7a6a86;filter:none}#btnAuto.on{color:var(--cyan);filter:drop-shadow(0 0 6px #22f0ff)}
+/* mensajes: lista que scrollea; las burbujas NO tienen scroll interno */
+#msgs{flex:1;overflow-y:auto;padding:8px 10px 14px;display:flex;flex-direction:column;gap:7px;-webkit-overflow-scrolling:touch}
+.m{max-width:100%;padding:6px 12px 6px;border-radius:14px;font-size:15.5px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;position:relative;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);color:#fff;text-shadow:0 1px 3px #000c,0 0 6px #0008;animation:pop .22s ease-out both}
+.m .nm{display:block;font-size:12.5px;font-weight:800;letter-spacing:.2px;margin-bottom:1px}
+.m.her{align-self:stretch;border-top-left-radius:4px}
+.m.her.nieve{background:rgba(10,36,48,.30);border:1px solid #58e6ffaa;box-shadow:0 0 8px #58e6ff55}.m.nieve .nm{color:#7defff}
+.m.her.rosa{background:rgba(52,8,40,.30);border:1px solid #ff4ecdaa;box-shadow:0 0 8px #ff4ecd55}.m.rosa .nm{color:#ff8ae0}
+.m.me{align-self:flex-end;max-width:92%;background:rgba(30,14,60,.32);border:1px solid #b98cffaa;box-shadow:0 0 8px #b98cff55;border-top-right-radius:4px}
+.m .meta{display:block;text-align:right;font-size:11px;color:#ffffff88;margin-top:2px}
+.m.sys{align-self:center;background:rgba(18,10,28,.32);border:1px solid #ffffff22;color:#ffd27a;font-size:12.5px;max-width:92%;text-align:center}
+.typing{align-self:flex-start;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:14px;background:rgba(12,8,18,.32);border:1px solid #ffffff33;backdrop-filter:blur(5px);font-size:12.5px;color:#ddd}
+.typing i{width:6px;height:6px;border-radius:50%;background:#c9a;animation:dot 1s infinite}.typing i:nth-child(3){animation-delay:.15s}.typing i:nth-child(4){animation-delay:.3s}
+@keyframes dot{40%{transform:translateY(-4px);background:#fff}}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+/* barra: fixed al fondo del viewport real. Si el teclado se SUPERPONE, --kb la sube (visualViewport). */
+#bar{position:fixed;left:0;right:0;bottom:var(--kb,0px);z-index:7;display:flex;align-items:flex-end;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000a 35%,#000e)}
+#bar .composer{flex:1;display:flex;min-width:0;border:1.5px solid var(--pink);border-radius:24px;background:rgba(10,0,18,.78);box-shadow:0 0 8px #c026d388,0 0 14px #ff4ecd44}
+#txt{flex:1;resize:none;border:0;outline:0;border-radius:22px;padding:11px 14px;font-size:16px;line-height:1.3;max-height:120px;background:transparent;color:#fff;font-family:inherit;min-width:0}
+#txt::placeholder{color:#c9b4d6aa}
+#send{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:linear-gradient(135deg,#ff4ecd,#c026d3);color:#fff;box-shadow:0 0 10px #ff4ecd99;display:inline-flex;align-items:center;justify-content:center}
+/* ajustes */
+#sheet{position:fixed;inset:0;z-index:20;background:#000b;display:flex;align-items:flex-end}
+#sheet.hide{display:none}
+.sh-in{width:100%;max-height:86%;overflow-y:auto;background:#12081c;border-top:2px solid var(--pink);border-radius:18px 18px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom))}
+.sh-head{display:flex;justify-content:space-between;align-items:center;font-size:18px;margin-bottom:8px}
+.x{border:0;background:transparent;color:#fff;font-size:20px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0}
+.row label{font-size:15px}
+.note{font-size:12.5px;color:#b9a8c8;margin:2px 0 8px}
+.sh-in input[type=text],.sh-in input[type=password]{width:100%;padding:10px 12px;border-radius:12px;border:1px solid #ff4ecd88;background:#0a0012;color:#fff;font-size:15px;margin:4px 0 8px}
+.sh-in button.btn{width:100%;padding:11px;border-radius:12px;border:1px solid var(--pink);background:transparent;color:#fff;font-size:15px;margin-top:6px}
+.sh-in h4{margin:16px 0 4px;color:#ff8ae0}
+
+.sh-in select{width:100%;padding:10px 12px;border-radius:12px;border:1px solid #ff4ecd88;background:#0a0012;color:#fff;font-size:15px;margin:4px 0 8px}.sh-in input[type=range]{width:55%}

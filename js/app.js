@@ -1,11 +1,12 @@
-import { LS, complete, guard, minorSignal, INTENSE_RULES, provKey, geminiKeys, setGeminiKeys, cleanKey, provErrText } from './ai.js';
+import { LS, complete, guard, minorSignal, INTENSE_RULES, provKey, groqKeys, geminiKeys, ownGroqKeys, ownGeminiKeys, setGroqKeys, setGeminiKeys, cleanKey, provErrText, MAX_GROQ, MAX_GEMINI } from './ai.js';
 import { GIRLS, IDS, GROUP_NAME, USER_LABEL, AUTO, MAX_EXTRA } from './config.js';
 import { planRound, otherOf, wantsExtra, buildMessages, cleanReply, isSkip, mentions, shuffle } from './group.js';
 
 const $ = s => document.querySelector(s);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const pick = a => a[Math.floor(Math.random() * a.length)];
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
+let keySaveMsg='';
 
 // ---------- config guardada (solo en este dispositivo) ----------
 let cfg = Object.assign({ adult:false, intense:false, auto:AUTO.enabled, names:{} }, LS.get('bffs_cfg', {}));
@@ -64,7 +65,7 @@ function systemFor(id) {
   const sys = g.persona(g.name) + (cfg.adult ? g.adultRules(g.name) : '') + (cfg.adult && cfg.intense ? INTENSE_RULES : '') + group + ctx + '\nRECORDATORIO DE ESTILO: ' + g.reminder;
   return renamed(sys);
 }
-const gOpts = id => { const g = GIRLS[id], mode = cfg.adult ? 'adult' : 'normal'; return { adult:!!cfg.adult, order:g.order[mode], prefs:g.prefs[mode], max:260, temperature:1, timeout:12000 }; };
+const gOpts = id => { const g = GIRLS[id], mode = cfg.adult ? 'adult' : 'normal'; return { adult:!!cfg.adult, order:g.order[mode], prefs:g.prefs[mode], max:260, temperature:1, timeout:8000 }; };
 
 // una llamada separada por mensaje de cada chica
 const warned = new Set();
@@ -76,7 +77,7 @@ async function girlSpeak(id, note, extra = false) {
   try {
     const r = await complete(msgs, gOpts(id)); warnErrs(r.errs);
     if (r.refused) out = { text:pick(GIRLS[id].deflect), via:r.via }; else out = { text:cleanReply(r.text, GIRLS, USER_LABEL), via:r.via, model:r.model };
-  } catch (e) { warnErrs(e.errs); if (e.wait && !warned.has('wait')) { warned.add('wait'); push({ role:'sys', content:'⏳ Sin llave la IA gratis va lenta; pon una llave gratis en ⚙ para que contesten al instante.' }); } out = null; }
+  } catch (e) { warnErrs(e.errs); if (e.wait || e.status===429) { const err=e; err.rate=true; throw err; } out = null; }
   setTyping(null);
   if (!out || (extra && isSkip(out.text)) || !out.text) return null;
   const m = push({ role:'girl', id, content:out.text, via:out.via, model:out.model });
@@ -96,7 +97,7 @@ async function send(text) {
   push({ role:'user', content:text }); userCount++; LS.set('bffs_ucount', userCount);
   if (busy) { pending = true; return; }
   busy = true;
-  try { await turn(); while (pending) { pending = false; await turn(); } }
+  try { await turn(); while (pending) { pending = false; await turn(); } } catch(e){ if(e&& (e.rate||e.wait||e.status===429)){ const w=Math.min(60,Math.max(20,+e.wait||20)); if(!warned.has('rate')){ warned.add('rate'); push({role:'sys',content:'⏳ Límite de la IA por ahora; en '+w+'s reintento sola si siguen platicando.'}); } } }
   finally { busy = false; autoStop = false; lastUserAt = Date.now(); }
   if (userCount % 6 === 0) updateSummaries();
 }
@@ -118,26 +119,43 @@ async function turn() {
 }
 
 // ---------- conversaciones automáticas ----------
-function autoPossible() { return cfg.auto && !busy && document.visibilityState === 'visible' && $('#sheet').classList.contains('hide') && !$('#txt').value.trim() && autoBursts < AUTO.maxBurstsPerSession && autoMsgs < AUTO.maxMsgsPerSession; }
-let nextAutoIn = 0; const rollAuto = () => { nextAutoIn = (AUTO.idleMin + Math.random() * (AUTO.idleMax - AUTO.idleMin)) * 1000; };
+function autoPossible() { return cfg.auto && !busy && document.visibilityState === 'visible' && $('#sheet').classList.contains('hide') && !$('#txt').value.trim() && autoMsgs < AUTO.maxMsgsPerSession && Date.now() >= backoffUntil; }
+let backoffUntil = 0, nextAutoIn = 0;
+const rollAuto = () => { nextAutoIn = (AUTO.idleMin + Math.random() * (AUTO.idleMax - AUTO.idleMin)) * 1000; };
 rollAuto();
-setInterval(() => { if (!autoPossible()) { if (busy) lastUserAt = Date.now(); return; } if (document.activeElement === $('#txt') && Date.now() - lastUserAt < 20000) return; if (Date.now() - lastUserAt >= nextAutoIn) autoBurst(); }, 2000);
+setInterval(() => { if (!autoPossible()) { if (busy) lastUserAt = Date.now(); return; } if (Date.now() - lastUserAt >= nextAutoIn) autoBurst(); }, 1000);
+async function waitBackoff(sec){
+  const w=Math.min(60, Math.max(20, +sec|| (20+Math.floor(Math.random()*41))));
+  backoffUntil=Date.now()+w*1000;
+  if(!warned.has('rate')){ warned.add('rate'); push({role:'sys',content:'⏳ Llegamos al límite gratis; pauso '+w+'s y sigo con otra llave o proveedor.'}); }
+  const end=backoffUntil;
+  while(Date.now()<end){ if(autoStop||!cfg.auto||document.visibilityState!=='visible') return false; await sleep(400); }
+  return autoPossible()|| (cfg.auto && !autoStop && document.visibilityState==='visible' && !$('#txt').value.trim());
+}
 async function autoBurst() {
-  busy = true; autoStop = false; autoBursts++; rollAuto();
+  busy = true; autoStop = false; autoBursts++;
   const total = AUTO.msgsMin + Math.floor(Math.random() * (AUTO.msgsMax - AUTO.msgsMin + 1));
-  const starter = pick(IDS); let cur = starter, prev = null, said = 0;
+  const starter = pick(IDS); let cur = starter;
   try {
     for (let i = 0; i < total; i++) {
       if (autoStop || pending || !cfg.auto || document.visibilityState !== 'visible' || autoMsgs >= AUTO.maxMsgsPerSession) break;
       const o = GIRLS[otherOf(cur, GIRLS)].name;
       const note = i === 0
-        ? `[${USER_LABEL === 'Él' ? 'Él' : USER_LABEL} lleva un rato sin escribir. Saca TÚ un tema (algo que traes en la cabeza, un chisme, una pregunta o una carrilla) dirigido a ${o}, a tu manera, en 1-2 frases. Nada sexual entre ustedes dos.]`
-        : `[Sigue la plática con ${o} a tu manera: contéstale a lo que dijo, en 1-2 frases. Si ya no hay más que decir, responde solo: [nada]]`;
-      const m = await girlSpeak(cur, note, i > 0); if (!m) break; said++; autoMsgs++;
-      prev = cur; cur = otherOf(cur, GIRLS); await sleep(1200 + Math.random() * 1500);
+        ? `[${USER_LABEL} lleva un rato sin escribir. Saca TÚ un tema (algo que traes en la cabeza, un chisme, una pregunta o una carrilla) dirigido a ${o}, a tu manera, en 1-2 frases. Nada sexual entre ustedes dos.]`
+        : `[Sigue la plática con ${o} a tu manera: contéstale a lo que dijo, en 1-2 frases. Si ya no hay más que decir, saca otro tema liviano en vez de cortar.]`;
+      try {
+        const m = await girlSpeak(cur, note, false); if (!m) break; autoMsgs++;
+      } catch(e) {
+        if (e && (e.rate || e.wait || e.status===429)) { if(!(await waitBackoff(e.wait))) break; i--; continue; }
+        break;
+      }
+      cur = otherOf(cur, GIRLS);
+      const gap=(AUTO.gapMin + Math.random() * (AUTO.gapMax - AUTO.gapMin)) * 1000;
+      const t0=Date.now();
+      while(Date.now()-t0<gap){ if(autoStop||!cfg.auto||document.visibilityState!=='visible') break; await sleep(200); }
     }
   } finally { busy = false; lastUserAt = Date.now(); rollAuto(); }
-  if (pending) { busy = true; try { while (pending) { pending = false; await turn(); } } finally { busy = false; } }
+  if (pending) { busy = true; try { while (pending) { pending = false; await turn(); } } catch(e){} finally { busy = false; } }
 }
 
 // ---------- memoria resumida por chica ----------
@@ -167,7 +185,7 @@ function openSheet() {
   const vs = voices();
   b.innerHTML = `
    <div class="row"><label>💬 Que platiquen solas</label><input type="checkbox" id="sAuto" ${cfg.auto ? 'checked' : ''}></div>
-   <p class="note">Si no escribes en 40–90 s (y la pestaña está abierta), una saca tema y la otra contesta, 2–4 mensajes. Se paran cuando escribes. Tope por sesión: ${AUTO.maxBurstsPerSession} charlas / ${AUTO.maxMsgsPerSession} mensajes.</p>
+   <p class="note">Si no escribes ~3 s (y la pestaña está abierta), empiezan a platicar solas: mensajes cada ~3 s, ráfagas de 8–12. Se paran cuando escribes o cambias de pestaña. Tope por sesión: ${AUTO.maxMsgsPerSession} mensajes (si hay límite 429, pausan 20–60 s y siguen).</p>
    <h4>Voz</h4>
    <div class="row"><label>🔊 Leer en voz alta</label><input type="checkbox" id="sVoice" ${cfg.voiceOn ? 'checked' : ''}></div>
    <select id="sVName" aria-label="Voz">${vs.length ? vs.map(v => `<option value="${esc(v.name)}" ${v.name === cfg.voiceName ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('') : '<option value="">Voz por defecto del sistema</option>'}</select>
@@ -178,9 +196,11 @@ function openSheet() {
    <p class="note">Plática coqueta/subida de tono entre adultos, solo texto. Apagado por defecto. Las dos son siempre adultas.</p>
    <div class="row" id="intBox" style="display:${cfg.adult ? 'flex' : 'none'}"><label>🔥 Modo intenso</label><input type="checkbox" id="sIntense" ${cfg.intense ? 'checked' : ''}></div>
    <h4>APIs (gratis)</h4>
-   <p class="note">Si ya las pusiste en Mi BFF AI, aquí se usan solas (mismo navegador). Se guardan solo en este dispositivo. ${provKey('groq') ? '✅ Groq lista.' : '❌ Sin Groq.'} ${geminiKeys().length ? '✅ Gemini lista.' : '❌ Sin Gemini.'}</p>
-   <input type="password" id="kG" placeholder="Groq gsk_…" autocomplete="off">
-   <input type="password" id="kM" placeholder="Gemini AIza…" autocomplete="off">
+   <p class="note">Se guardan solo en este dispositivo (prefijo propio; no pisa las de Mi BFF AI). Si aquí no pones, se pueden usar las de los otros sitios del mismo dominio. Hasta 5 de Groq (se rotan solas) y 4 de Gemini.</p>
+   ${[0,1,2,3,4].map(i=>`<div class="kb"><span class="kn">Groq ${i+1}${i===0?'':' (respaldo)'}</span><input type="password" data-groq="${i}" placeholder="gsk_…" autocomplete="off" autocapitalize="off" spellcheck="false" value="${ownGroqKeys()[i]?'••••••••':''}"></div>`).join('')}
+   ${[0,1,2,3].map(i=>`<div class="kb"><span class="kn">Gemini ${i+1}${i===0?'':' (respaldo)'}</span><input type="password" data-gem="${i}" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false" value="${ownGeminiKeys()[i]?'••••••••':''}"></div>`).join('')}
+   <p class="note" id="kStat">${ownGroqKeys().length?'✅ Groq: '+ownGroqKeys().length+' llave(s) aquí.':'❌ Sin Groq aquí.'}${groqKeys().length>ownGroqKeys().length?' (+'+ (groqKeys().length-ownGroqKeys().length)+' de otros sitios)':''} · ${ownGeminiKeys().length?'✅ Gemini: '+ownGeminiKeys().length+' llave(s) aquí.':'❌ Sin Gemini aquí.'}</p>
+   <p class="note" id="kMsg"></p>
    <button type="button" class="btn" id="kSave">Guardar</button>
    <button type="button" class="btn" id="clr">Reiniciar conversación</button>
    <p class="note">v${VERSION}</p>`;
@@ -196,7 +216,22 @@ function openSheet() {
     else { cfg.adult = false; cfg.intense = false; }
     saveCfg(); b.querySelector('#intBox').style.display = cfg.adult ? 'flex' : 'none'; };
   b.querySelector('#sIntense').onchange = e => { cfg.intense = e.target.checked; saveCfg(); };
-  b.querySelector('#kSave').onclick = () => { const g = cleanKey(b.querySelector('#kG').value), m = cleanKey(b.querySelector('#kM').value); if (g) LS.set('bffs_groq', g); if (m) setGeminiKeys([m, ...geminiKeys().filter(k => k !== m)]); openSheet(); };
+  const maskOn = (inp, has) => { if(!inp) return; inp.onfocus=()=>{ if(inp.value.startsWith('••')) inp.value=''; }; inp.onblur=()=>{ if(!inp.value && has) inp.value='••••••••'; }; };
+  for(const inp of b.querySelectorAll('[data-groq]')) maskOn(inp, !!ownGroqKeys()[+inp.dataset.groq]);
+  for(const inp of b.querySelectorAll('[data-gem]')) maskOn(inp, !!ownGeminiKeys()[+inp.dataset.gem]);
+  const slots=(attr, existing)=>{ const out=[]; for(const inp of b.querySelectorAll(`[data-${attr}]`)){ const raw=inp.value.trim(); const i=+inp.dataset[attr]; if(raw.startsWith('••')) out[i]=existing[i]||''; else out[i]=cleanKey(raw); } return out.filter(Boolean); };
+  const flushKeys=()=>{
+    const g=setGroqKeys(slots('groq', ownGroqKeys()));
+    const m=setGeminiKeys(slots('gem', ownGeminiKeys()));
+    return !!(g.ok&&m.ok);
+  };
+  b.querySelector('#kSave').onclick = () => {
+    const ok=flushKeys();
+    keySaveMsg = ok ? 'ok' : 'fail';
+    openSheet();
+  };
+  if(keySaveMsg){ const msg=b.querySelector('#kMsg'); if(msg){ msg.textContent = keySaveMsg==='ok' ? 'Guardado ✓' : 'No se pudieron guardar las llaves (el navegador bloqueó el almacenamiento). Prueba en Chrome, no en modo incógnito.'; msg.style.color = keySaveMsg==='ok' ? '#7dffb0' : '#ffd27a'; } keySaveMsg=''; }
+
   let sure = 0; b.querySelector('#clr').onclick = e => { if (!sure) { sure = 1; e.target.textContent = 'Toca otra vez para reiniciar'; setTimeout(() => { sure = 0; e.target.textContent = 'Reiniciar conversación'; }, 4000); return; } hist = []; saveHist(); IDS.forEach(i => LS.del('bffs_sum_' + i)); userCount = 0; LS.set('bffs_ucount', 0); if (window.speechSynthesis) speechSynthesis.cancel(); closeSheet(); render(); intro(); };
 }
 function closeSheet() { $('#sheet').classList.add('hide'); }
@@ -214,4 +249,4 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function intro() { if (hist.length) return; push({ role:'girl', id:'nieve', content:'Holiii 🥺💕 ya llegó, ya llegó ✨ ¿cómo estás?' }); push({ role:'girl', id:'rosa', content:'Hola, guapo 😏 ya, Nieve, respira.' }); }
 syncHeader(); render(); intro();
-window.__bffs = { send, get hist() { return hist; }, cfg, lastModel, autoBurst, GIRLS };
+window.__bffs = { send, get hist() { return hist; }, cfg, lastModel, autoBurst, GIRLS, keysStatus:()=>({groqOwn:ownGroqKeys().length,gemOwn:ownGeminiKeys().length,groqAll:groqKeys().length,gemAll:geminiKeys().length,groqOk:ownGroqKeys().every(k=>k.startsWith('gsk_')),gemOk:ownGeminiKeys().every(k=>k.startsWith('AIza'))}) };

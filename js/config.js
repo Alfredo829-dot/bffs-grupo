@@ -4,7 +4,7 @@ import { ADULT_RULES } from './ai.js';
 
 export const GROUP_NAME = 'Grupo bffa🔥';
 export const USER_LABEL = 'Él';            // cómo ven al usuario en el chat
-export const AUTO = { enabled:true, idleMin:40, idleMax:90, msgsMin:2, msgsMax:4, maxBurstsPerSession:5, maxMsgsPerSession:16 };
+export const AUTO = { enabled:true, idleMin:3, idleMax:4, gapMin:3, gapMax:4, msgsMin:8, msgsMax:12, maxBurstsPerSession:40, maxMsgsPerSession:200 };
 export const MAX_EXTRA = 2;                // máx. de mensajes extra entre ellas tras cada mensaje de Alfredo
 
 const HARD = (n, age) => `
@@ -38,11 +38,11 @@ export const GIRLS = {
     short:'cabello blanco corto, tierna y mimosa, siempre adulta',
     persona: n => TUNE(BASE_NIEVE(n), 26) + NIEVE_STYLE + HARD(n, 26),
     adultRules: n => ADULT(n, 26),
-    // Gemini primero; respaldo Groq
-    order: { normal:['gemini','groq'], adult:['gemini','groq'] },
+    // Groq primero (gpt-oss-120b); Gemini y Pollinations de respaldo
+    order: { normal:['groq','gemini'], adult:['groq','gemini'] },
     prefs: {
-      normal:{ gemini:['gemini-3.5-flash-lite','gemini-3.6-flash','gemini-3.8-flash'], groq:['openai/gpt-oss-120b','openai/gpt-oss-20b'] },
-      adult: { gemini:['gemini-3.5-flash-lite','gemini-3.6-flash','gemini-3.8-flash'], groq:['openai/gpt-oss-120b','qwen/qwen3.8-27b'] } },
+      normal:{ groq:['openai/gpt-oss-120b','openai/gpt-oss-20b'], gemini:['gemini-3.5-flash-lite','gemini-3.1-flash-lite'] },
+      adult: { groq:['openai/gpt-oss-120b','openai/gpt-oss-20b'], gemini:['gemini-3.5-flash-lite','gemini-3.1-flash-lite'] } },
     reminder:'Eres Nieve: tierna, dulce, mimosa (letras alargadas, 🥺💕✨), casi sin groserías, SIEMPRE adulta. Cero narración de acciones. Distinta a Rosa.',
     deflect:['Ayyy me puse roja 🙈 dame tantito, ¿en qué íbamos? 💕','Jiji me sacaste los colores 🥺 sigue contándome ✨','Ay no sé qué contestarte 🙈 repítemelo porfiss 💕'],
   },
@@ -51,11 +51,11 @@ export const GIRLS = {
     short:'cabello rosa y lentes, atrevida, coqueta y cariñosa, siempre adulta',
     persona: n => TUNE(BASE_ROSA(n), 29) + ROSA_STYLE + HARD(n, 29),
     adultRules: n => ADULT(n, 29),
-    // Groq (qwen) primero; respaldo Gemini
+    // Groq primero (qwen3.8-27b, distinto al de Nieve); Gemini y Pollinations de respaldo
     order: { normal:['groq','gemini'], adult:['groq','gemini'] },
     prefs: {
-      normal:{ groq:['qwen/qwen3.8-27b','openai/gpt-oss-120b'], gemini:['gemini-3.1-flash-lite','gemini-3.5-flash-lite'] },
-      adult: { groq:['qwen/qwen3.8-27b','openai/gpt-oss-20b'],   gemini:['gemini-3.1-flash-lite','gemini-3.5-flash-lite'] } },
+      normal:{ groq:['qwen/qwen3.8-27b','openai/gpt-oss-20b'], gemini:['gemini-3.5-flash-lite','gemini-3.1-flash-lite'] },
+      adult: { groq:['qwen/qwen3.8-27b','openai/gpt-oss-20b'], gemini:['gemini-3.5-flash-lite','gemini-3.1-flash-lite'] } },
     reminder:'Eres Rosa: atrevida, descarada, coqueta y linda/cariñosa con él (piropos, doble sentido, 😏🔥😘), nada agria ni cruel, SIEMPRE adulta. Cero narración de acciones. Mensajes cortos y con chispa, NO serios ni de análisis. Distinta a Nieve.',
     deflect:['Uy, qué atrevido 😏 esa no. Dime otra cosa, guapo.','Jajaja no, ahí sí no 😘 cámbiale y le seguimos.','Mmm esa no, precioso 😉 otra idea?'],
   },

@@ -1,67 +1,54 @@
-// Prueba de persistencia de llaves FALSAS. Nunca imprime el valor de una llave.
+// Prueba de persistencia de llaves FALSAS en todos los proveedores. Nunca imprime el valor de una llave.
 import { chromium } from '/home/box/tools/rea/node_modules/playwright-core/index.mjs';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const URL0=process.env.URL||'http://localhost:8766/';
 const MODE=process.env.MODE||'grupo'; // grupo | bff | rosa
-const FAKE_G=['gsk_FAKEKEYTESTAAA1111111111111111','gsk_FAKEKEYTESTBBB2222222222222222'];
-const FAKE_M=['AIzaSyFakeTestKeyAAA11111111111111','AIzaSyFakeTestKeyBBB22222222222222'];
-const OTHER='gsk_OTHERSITEKEYDONOTTOUCH99999999';
+const PROV={ groq:{n:5,pre:'gsk_FAKE',url:'https://console.groq.com/keys'},
+  openrouter:{n:2,pre:'sk-or-FAKE',url:'https://openrouter.ai/settings/keys'},
+  cohere:{n:1,pre:'cohFAKE',url:'https://dashboard.cohere.com/api-keys'},
+  aihubmix:{n:1,pre:'sk-hubFAKE',url:'https://console.aihubmix.com/workspaces/default/keys'},
+  gemini:{n:4,pre:'AIzaFAKE',url:'https://aistudio.google.com/apikey'} };
+const fake=(id,i)=>`${PROV[id].pre}${id}${i}AAAAAAAAAAAAAAAAAAAA`;
+const OTHER_NS=MODE==='grupo'?'bff_':'bffs_';
 
 const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 const ctx=await b.newContext({viewport:{width:412,height:915},isMobile:true,hasTouch:true,locale:'es-MX'});
-await ctx.addInitScript((other)=>{
-  // llave de OTRO sitio: no se debe pisar al guardar aquí
-  if(!localStorage.getItem('bff_groq')) localStorage.setItem('bff_groq', JSON.stringify(other));
-}, OTHER);
-const p=await ctx.newPage();
-const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+await ctx.addInitScript(([ns])=>{ if(!localStorage.getItem(ns+'groq')) localStorage.setItem(ns+'groq', JSON.stringify('gsk_OTHERSITEKEYDONOTTOUCH99999999')); },[OTHER_NS]);
+const p=await ctx.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
 await p.goto(URL0,{waitUntil:'load'}); await sleep(MODE==='grupo'?800:3500);
-
+const hook=MODE==='grupo'?'__bffs':'__bff';
 async function openSettings(){
-  if(MODE==='grupo'){ await p.click('#gear'); await sleep(400); }
-  else {
-    // cerrar loader si sigue
-    await p.evaluate(()=>{ const l=document.querySelector('#loader'); if(l) l.classList.add('out'); });
-    await sleep(200);
-    await p.click('#btnMore'); await sleep(600);
-  }
+  if(MODE==='grupo') await p.click('#gear');
+  else { await p.evaluate(()=>{ const l=document.querySelector('#loader'); if(l) l.classList.add('out'); }); await p.click('#btnMore'); }
+  await sleep(600);
 }
 await openSettings();
-const nG=await p.$$eval('input[data-groq]',e=>e.length);
-const nM=await p.$$eval('input[data-gem]',e=>e.length);
-if(nG!==5||nM!==4) { console.log('FAIL campos',nG,nM); await b.close(); process.exit(1); }
-
-for(let i=0;i<FAKE_G.length;i++){ await p.fill(`input[data-groq="${i}"]`, FAKE_G[i]); }
-for(let i=0;i<FAKE_M.length;i++){ await p.fill(`input[data-gem="${i}"]`, FAKE_M[i]); }
-const btn=MODE==='grupo'?'#kSave':'#sSave';
-await p.click(btn); await sleep(500);
-const msg=(await p.textContent('#kMsg')||'').trim();
-const hook=MODE==='grupo'?'__bffs':'__bff';
-const st1=await p.evaluate(h=>window[h]&&window[h].keysStatus&&window[h].keysStatus(), hook);
-const otherStill=await p.evaluate(()=>JSON.parse(localStorage.getItem('bff_groq')||'null')==='gsk_OTHERSITEKEYDONOTTOUCH99999999' || (JSON.parse(localStorage.getItem('bff_groq')||'null')||'').startsWith('gsk_OTHER'));
-// after grupo save, other prefix must remain. For MODE=bff, we just saved into bff_groq so it WILL change — skip that check.
-const expectKeepOther=MODE!=='bff';
-
-console.log('msg:', msg.includes('Guardado')?'Guardado ✓':'NO_MSG:'+msg.slice(0,80));
-console.log('after save:', JSON.stringify(st1));
-console.log('other prefix intact:', expectKeepOther? otherStill : 'n/a (this IS the bff site)');
-
+let fail=[];
+// campos y enlaces
+for(const [id,c] of Object.entries(PROV)){
+  const n=await p.$$eval(`input[data-k="${id}"]`,e=>e.length); if(n!==c.n) fail.push(`campos ${id}=${n}`);
+  const href=await p.$$eval(`input[data-k="${id}"]`,(els)=>els.map(e=>{const a=e.closest('.kb').querySelector('a.kget'); return a?[a.getAttribute('href'),a.target]:null;}));
+  if(href.some(h=>!h||h[0]!==c.url||h[1]!=='_blank')) fail.push('enlace '+id);
+}
+console.log('campos+enlaces:', fail.length?fail.join(','):'OK (5 proveedores, enlace Sacar llave target=_blank en cada campo)');
+// llenar 2 de groq (o el max), 2 openrouter, 1 cohere, 1 aihubmix, 2 gemini
+const fill={groq:2,openrouter:2,cohere:1,aihubmix:1,gemini:2};
+for(const [id,k] of Object.entries(fill)) for(let i=0;i<k;i++) await p.fill(`input[data-k="${id}"][data-i="${i}"]`, fake(id,i));
+await p.click(MODE==='grupo'?'#kSave':'#sSave'); await sleep(500);
+const msg=((await p.textContent('#kMsg'))||'').trim();
+const st1=await p.evaluate(h=>window[h].keysStatus(),hook);
+console.log('mensaje:', msg.includes('Guardado')?'Guardado ✓':'NO:'+msg.slice(0,60));
+console.log('own tras guardar:', JSON.stringify(st1.own));
 await p.reload({waitUntil:'load'}); await sleep(MODE==='grupo'?800:3500);
-const st2=await p.evaluate(h=>window[h]&&window[h].keysStatus&&window[h].keysStatus(), hook);
+const st2=await p.evaluate(h=>window[h].keysStatus(),hook);
 await openSettings();
-const maskedG=await p.$$eval('input[data-groq]',e=>e.filter(i=>i.value.startsWith('••')).length);
-const maskedM=await p.$$eval('input[data-gem]',e=>e.filter(i=>i.value.startsWith('••')).length);
-const msg2=(await p.textContent('#kMsg')||'').trim();
-const other2=await p.evaluate(()=>{ const v=JSON.parse(localStorage.getItem('bff_groq')||'null'); return typeof v==='string' && v.startsWith('gsk_'); });
-
-console.log('after reload:', JSON.stringify(st2));
-console.log('masked groq/gemini:', maskedG, maskedM);
-console.log(errs.length?('PAGEERR '+errs.join(' | ')):'sin errores de pagina');
-
-const ok= msg.includes('Guardado') && st1 && st1.groqOwn>=2 && st1.gemOwn>=2 && st1.groqOk && st1.gemOk
-  && st2 && st2.groqOwn===st1.groqOwn && st2.gemOwn===st1.gemOwn && st2.groqOk && st2.gemOk
-  && maskedG>=2 && maskedM>=2
-  && (!expectKeepOther || otherStill);
-console.log(ok?'PASS':'FAIL');
-await b.close();
-process.exit(ok?0:1);
+const masked=await p.$$eval('input[data-k]',e=>e.filter(i=>i.value.startsWith('••')).length);
+// el valor guardado coincide exactamente con lo pegado (comprobado sin imprimir)
+const ns=MODE==='grupo'?'bffs_':MODE==='bff'?'bff_':'bffrosa_';
+const match=await p.evaluate(([ns,fill,pre])=>{ for(const id of Object.keys(fill)){ const arr=JSON.parse(localStorage.getItem(ns+id+'_keys')||'[]'); if(arr.length!==fill[id]) return 'cuenta '+id; for(let i=0;i<arr.length;i++) if(arr[i]!==`${pre[id]}${id}${i}AAAAAAAAAAAAAAAAAAAA`) return 'valor '+id+i; } return 'ok'; },[ns,fill,Object.fromEntries(Object.entries(PROV).map(([k,v])=>[k,v.pre]))]);
+const otherOk=await p.evaluate(([ns])=>{ const v=JSON.parse(localStorage.getItem(ns+'groq')||'null'); return typeof v==='string'&&v.startsWith('gsk_OTHER'); },[OTHER_NS]);
+console.log('tras recargar own:', JSON.stringify(st2.own), '| campos enmascarados:', masked, '| valores iguales:', match, '| llave de otro sitio intacta:', MODE==='bff'?'n/a':otherOk);
+const sameOwn=JSON.stringify(st1.own)===JSON.stringify(st2.own)&&Object.entries(fill).every(([k,v])=>st2.own[k]===v);
+const ok=!fail.length && msg.includes('Guardado') && sameOwn && masked===8 && match==='ok' && (MODE==='bff'||otherOk);
+console.log(errs.length?('PAGEERR '+errs.join('|')):'sin errores de pagina'); console.log(ok?'PASS':'FAIL');
+await b.close(); process.exit(ok?0:1);

@@ -1,11 +1,11 @@
-import { LS, complete, guard, minorSignal, INTENSE_RULES, provKey, groqKeys, geminiKeys, ownGroqKeys, ownGeminiKeys, setGroqKeys, setGeminiKeys, cleanKey, provErrText, MAX_GROQ, MAX_GEMINI } from './ai.js';
+import { LS, complete, guard, minorSignal, INTENSE_RULES, provKey, KEY_PROVIDERS, ownKeys, allKeys, setKeys, cleanKey, provErrText } from './ai.js';
 import { GIRLS, IDS, GROUP_NAME, USER_LABEL, AUTO, MAX_EXTRA } from './config.js';
 import { planRound, otherOf, wantsExtra, buildMessages, cleanReply, isSkip, mentions, shuffle } from './group.js';
 
 const $ = s => document.querySelector(s);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const pick = a => a[Math.floor(Math.random() * a.length)];
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 let keySaveMsg='';
 
 // ---------- config guardada (solo en este dispositivo) ----------
@@ -196,10 +196,9 @@ function openSheet() {
    <p class="note">Plática coqueta/subida de tono entre adultos, solo texto. Apagado por defecto. Las dos son siempre adultas.</p>
    <div class="row" id="intBox" style="display:${cfg.adult ? 'flex' : 'none'}"><label>🔥 Modo intenso</label><input type="checkbox" id="sIntense" ${cfg.intense ? 'checked' : ''}></div>
    <h4>APIs (gratis)</h4>
-   <p class="note">Se guardan solo en este dispositivo (prefijo propio; no pisa las de Mi BFF AI). Si aquí no pones, se pueden usar las de los otros sitios del mismo dominio. Hasta 5 de Groq (se rotan solas) y 4 de Gemini.</p>
-   ${[0,1,2,3,4].map(i=>`<div class="kb"><span class="kn">Groq ${i+1}${i===0?'':' (respaldo)'}</span><input type="password" data-groq="${i}" placeholder="gsk_…" autocomplete="off" autocapitalize="off" spellcheck="false" value="${ownGroqKeys()[i]?'••••••••':''}"></div>`).join('')}
-   ${[0,1,2,3].map(i=>`<div class="kb"><span class="kn">Gemini ${i+1}${i===0?'':' (respaldo)'}</span><input type="password" data-gem="${i}" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false" value="${ownGeminiKeys()[i]?'••••••••':''}"></div>`).join('')}
-   <p class="note" id="kStat">${ownGroqKeys().length?'✅ Groq: '+ownGroqKeys().length+' llave(s) aquí.':'❌ Sin Groq aquí.'}${groqKeys().length>ownGroqKeys().length?' (+'+ (groqKeys().length-ownGroqKeys().length)+' de otros sitios)':''} · ${ownGeminiKeys().length?'✅ Gemini: '+ownGeminiKeys().length+' llave(s) aquí.':'❌ Sin Gemini aquí.'}</p>
+   <p class="note">Se guardan solo en este dispositivo (prefijo propio; no pisan las de Mi BFF AI). Orden de respaldo: Groq (rotan hasta 5) → OpenRouter → Cohere → AIHubMix → Gemini → Pollinations. Toca "Sacar llave ↗" para crearla gratis.</p>
+   ${KEY_PROVIDERS.map(P=>Array.from({length:P.max},(_,i)=>`<div class="kb"><span class="kn"><span>${P.name}${P.max>1?' '+(i+1):''}${i?' (respaldo)':''}</span><a class="kget" href="${P.url}" target="_blank" rel="noopener">Sacar llave ↗</a></span><input type="password" data-k="${P.id}" data-i="${i}" placeholder="${P.hint}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${ownKeys(P.id)[i]?'••••••••':''}"></div>`).join('')).join('')}
+   <p class="note" id="kStat">${KEY_PROVIDERS.map(P=>(ownKeys(P.id).length?'✅ ':'❌ ')+P.name+' '+ownKeys(P.id).length+(allKeys(P.id).length>ownKeys(P.id).length?' (+'+(allKeys(P.id).length-ownKeys(P.id).length)+' de otros sitios)':'')).join(' · ')}</p>
    <p class="note" id="kMsg"></p>
    <button type="button" class="btn" id="kSave">Guardar</button>
    <button type="button" class="btn" id="clr">Reiniciar conversación</button>
@@ -216,20 +215,14 @@ function openSheet() {
     else { cfg.adult = false; cfg.intense = false; }
     saveCfg(); b.querySelector('#intBox').style.display = cfg.adult ? 'flex' : 'none'; };
   b.querySelector('#sIntense').onchange = e => { cfg.intense = e.target.checked; saveCfg(); };
-  const maskOn = (inp, has) => { if(!inp) return; inp.onfocus=()=>{ if(inp.value.startsWith('••')) inp.value=''; }; inp.onblur=()=>{ if(!inp.value && has) inp.value='••••••••'; }; };
-  for(const inp of b.querySelectorAll('[data-groq]')) maskOn(inp, !!ownGroqKeys()[+inp.dataset.groq]);
-  for(const inp of b.querySelectorAll('[data-gem]')) maskOn(inp, !!ownGeminiKeys()[+inp.dataset.gem]);
-  const slots=(attr, existing)=>{ const out=[]; for(const inp of b.querySelectorAll(`[data-${attr}]`)){ const raw=inp.value.trim(); const i=+inp.dataset[attr]; if(raw.startsWith('••')) out[i]=existing[i]||''; else out[i]=cleanKey(raw); } return out.filter(Boolean); };
-  const flushKeys=()=>{
-    const g=setGroqKeys(slots('groq', ownGroqKeys()));
-    const m=setGeminiKeys(slots('gem', ownGeminiKeys()));
-    return !!(g.ok&&m.ok);
-  };
-  b.querySelector('#kSave').onclick = () => {
-    const ok=flushKeys();
-    keySaveMsg = ok ? 'ok' : 'fail';
-    openSheet();
-  };
+  const slotsOf=id=>{ const ex=ownKeys(id), out=[]; for(const inp of b.querySelectorAll(`input[data-k="${id}"]`)){ const raw=inp.value.trim(), i=+inp.dataset.i; out[i]= raw.startsWith('••') ? (ex[i]||'') : cleanKey(raw); } return out.filter(Boolean); };
+  const flushKeys=()=>{ let ok=true; for(const P of KEY_PROVIDERS){ if(!setKeys(P.id, slotsOf(P.id)).ok) ok=false; } return ok; };
+  for(const inp of b.querySelectorAll('input[data-k]')){
+    const id=inp.dataset.k, idx=+inp.dataset.i;
+    inp.onfocus=()=>{ if(inp.value.startsWith('••')) inp.value=''; };
+    inp.onblur=()=>{ if(!inp.value && ownKeys(id)[idx]) inp.value='••••••••'; };
+  }
+  b.querySelector('#kSave').onclick = () => { const ok=flushKeys(); keySaveMsg = ok ? 'ok' : 'fail'; openSheet(); };
   if(keySaveMsg){ const msg=b.querySelector('#kMsg'); if(msg){ msg.textContent = keySaveMsg==='ok' ? 'Guardado ✓' : 'No se pudieron guardar las llaves (el navegador bloqueó el almacenamiento). Prueba en Chrome, no en modo incógnito.'; msg.style.color = keySaveMsg==='ok' ? '#7dffb0' : '#ffd27a'; } keySaveMsg=''; }
 
   let sure = 0; b.querySelector('#clr').onclick = e => { if (!sure) { sure = 1; e.target.textContent = 'Toca otra vez para reiniciar'; setTimeout(() => { sure = 0; e.target.textContent = 'Reiniciar conversación'; }, 4000); return; } hist = []; saveHist(); IDS.forEach(i => LS.del('bffs_sum_' + i)); userCount = 0; LS.set('bffs_ucount', 0); if (window.speechSynthesis) speechSynthesis.cancel(); closeSheet(); render(); intro(); };
@@ -249,4 +242,4 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function intro() { if (hist.length) return; push({ role:'girl', id:'nieve', content:'Holiii 🥺💕 ya llegó, ya llegó ✨ ¿cómo estás?' }); push({ role:'girl', id:'rosa', content:'Hola, guapo 😏 ya, Nieve, respira.' }); }
 syncHeader(); render(); intro();
-window.__bffs = { send, get hist() { return hist; }, cfg, lastModel, autoBurst, GIRLS, keysStatus:()=>({groqOwn:ownGroqKeys().length,gemOwn:ownGeminiKeys().length,groqAll:groqKeys().length,gemAll:geminiKeys().length,groqOk:ownGroqKeys().every(k=>k.startsWith('gsk_')),gemOk:ownGeminiKeys().every(k=>k.startsWith('AIza'))}) };
+window.__bffs = { send, get hist() { return hist; }, cfg, lastModel, autoBurst, GIRLS, keysStatus:()=>{ const o={}, a={}; for(const P of KEY_PROVIDERS){ o[P.id]=ownKeys(P.id).length; a[P.id]=allKeys(P.id).length; } return {own:o,all:a}; } };
